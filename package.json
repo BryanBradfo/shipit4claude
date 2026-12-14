@@ -1,0 +1,41 @@
+{
+  "name": "shipit4claude",
+  "version": "0.1.0",
+  "description": "Whip-cracking stickmen over your screen that react to what Claude Code is doing. Purely visual, no keys sent. Not affiliated with Anthropic.",
+  "keywords": [
+    "claude-code",
+    "overlay",
+    "stickman",
+    "whip",
+    "electron",
+    "fun"
+  ],
+  "author": {
+    "name": "Bryan Chen",
+    "url": "https://github.com/BryanBradfo"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/BryanBradfo/shipit4claude",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BryanBradfo/shipit4claude.git"
+  },
+  "main": "src/main.js",
+  "bin": {
+    "shipit4claude": "bin/cli.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "assets/",
+    "hooks/",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "electron": "^45.7.0"
+  }
+}

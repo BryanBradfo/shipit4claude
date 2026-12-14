@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fouet</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #f4f1ea; font-family: system-ui, sans-serif; }
+  canvas { display: block; cursor: crosshair; }
+  #hud { position: fixed; top: 12px; left: 12px; display: flex; gap: 6px; user-select: none; }
+  #hud button { border: 1px solid #222; background: #fff; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+  #hud button.actif { background: #222; color: #fff; }
+  #aide { position: fixed; bottom: 10px; left: 12px; color: #777; font-size: 12px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="aide">Clic = action · touches 1, 2, 3 = changer d'animation</div>
+<script>
+// ---------------------------------------------------------------- canvas
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+let W = 0, H = 0, sol = 0;
+function redim() {
+  const dpr = window.devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight; sol = H - 60;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  canvas.style.width = W + "px"; canvas.style.height = H + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener("resize", redim); redim();
+
+// ---------------------------------------------------------------- son (synthétisé)
+let audio = null;
+function ac() { return audio ??= new (window.AudioContext || window.webkitAudioContext)(); }
+
+function bruit(duree) {
+  const a = ac(), buf = a.createBuffer(1, a.sampleRate * duree, a.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const src = a.createBufferSource(); src.buffer = buf; return src;
+}
+function sonCrack() {
+  const a = ac(), t = a.currentTime, src = bruit(0.25);
+  const f = a.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 1800;
+  const g = a.createGain(); g.gain.setValueAtTime(1.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+  src.connect(f).connect(g).connect(a.destination); src.start(t);
+}
+function sonSifflet(duree) {
+  const a = ac(), t = a.currentTime, o = a.createOscillator(), g = a.createGain();
+  o.type = "sine"; o.frequency.setValueAtTime(1400, t); o.frequency.exponentialRampToValueAtTime(300, t + duree);
+  g.gain.setValueAtTime(0.08, t); g.gain.linearRampToValueAtTime(0, t + duree);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + duree);
+}
+function sonBoum() {
+  const a = ac(), t = a.currentTime, src = bruit(4);
+  const f = a.createBiquadFilter(); f.type = "lowpass"; f.frequency.setValueAtTime(900, t);
+  f.frequency.exponentialRampToValueAtTime(60, t + 3.5);
+  const g = a.createGain(); g.gain.setValueAtTime(2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 4);
+  src.connect(f).connect(g).connect(a.destination); src.start(t);
+  const o = a.createOscillator(), g2 = a.createGain();
+  o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(25, t + 2);
+  g2.gain.setValueAtTime(0.9, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 2.5);
+  o.connect(g2).connect(a.destination); o.start(t); o.stop(t + 2.5);
+}
+
+// ---------------------------------------------------------------- outils partagés
+const effets = [];          // tout ce qui s'anime : { maj(dt) -> bool (encore vivant), dessin() }
+let secousse = 0, flash = 0;
+
+function particules(x, y, n, couleur, vitesse, vie, gravite = 0, taille = 3) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = vitesse * (0.3 + Math.random() * 0.7);
+    const p = { x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, vie: vie * (0.5 + Math.random() * 0.5) };
+    effets.push({
+      maj(dt) { p.t += dt; p.vy += gravite * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.98; p.vy *= 0.98; return p.t < p.vie; },
+      dessin() { ctx.globalAlpha = 1 - p.t / p.vie; ctx.fillStyle = couleur; ctx.beginPath(); ctx.arc(p.x, p.y, taille, 0, 7); ctx.fill(); ctx.globalAlpha = 1; },
+    });
+  }
+}
+function texte(x, y, mot, couleur = "#222") {
+  let t = 0;
+  effets.push({
+    maj(dt) { t += dt; return t < 0.7; },
+    dessin() {
+      ctx.globalAlpha = 1 - t / 0.7; ctx.fillStyle = couleur;
+      ctx.font = `900 ${28 + t * 30}px system-ui`; ctx.textAlign = "center";
+      ctx.fillText(mot, x, y - t * 40); ctx.globalAlpha = 1;
+    },
+  });
+}
+
+// ---------------------------------------------------------------- le stickman + la corde (Verlet)
+const N = 26, SEG = 11;
+const homme = { x: 200, face: 1, pas: 0, swing: null };
+const corde = Array.from({ length: N }, (_, i) => ({ x: 200 + i * SEG, y: sol - 50, px: 200 + i * SEG, py: sol - 50 }));
+let souris = { x: W / 2, y: H / 2 };
+let vitessePointe = 0, ancienneVitesse = 0;
+
+function epaule() { return { x: homme.x, y: sol - 72 }; }
+
+// angle du bras (radians, 0 = devant). La main recule puis fouette vers l'avant.
+function angleBras(dt) {
+  const s = homme.swing;
+  if (!s) return 0.9; // repos : bras vers le bas-avant
+  s.t += dt;
+  const recul = 0.18, frappe = 0.16;
+  if (s.t < recul) { const k = s.t / recul; return 0.9 + (-2.5 - 0.9) * (k * (2 - k)); }
+  const k = Math.min(1, (s.t - recul) / frappe);
+  if (s.t > recul + frappe + 0.4) homme.swing = null;
+  return -2.5 + (0.5 + 2.5) * k * k * k; // accélération en fin de geste
+}
+
+function majHomme(dt) {
+  // il marche vers la souris en gardant ~ la longueur du fouet de distance
+  const cible = souris.x - homme.face * 190;
+  if (!homme.swing) {
+    homme.face = souris.x >= homme.x ? 1 : -1;
+    const dx = cible - homme.x;
+    if (Math.abs(dx) > 4) { homme.x += Math.sign(dx) * Math.min(Math.abs(dx), 260 * dt); homme.pas += dt * 12; }
+  }
+  homme.x = Math.max(30, Math.min(W - 30, homme.x));
+
+  // main
+  const e = epaule(), a = angleBras(dt), L = 38;
+  const ang = homme.face === 1 ? a : Math.PI - a;
+  const main = { x: e.x + Math.cos(ang) * L, y: e.y + Math.sin(ang) * L };
+
+  // Verlet : inertie + gravité, puis contraintes de longueur
+  corde[0].x = main.x; corde[0].y = main.y;
+  for (let i = 1; i < N; i++) {
+    const p = corde[i], vx = (p.x - p.px) * 0.985, vy = (p.y - p.py) * 0.985;
+    p.px = p.x; p.py = p.y; p.x += vx; p.y += vy + 1400 * dt * dt;
+  }
+  for (let k = 0; k < 12; k++) {
+    for (let i = 1; i < N; i++) {
+      const a1 = corde[i - 1], b = corde[i], dx = b.x - a1.x, dy = b.y - a1.y, d = Math.hypot(dx, dy) || 1;
+      const diff = (d - SEG) / d;
+      if (i === 1) { b.x -= dx * diff; b.y -= dy * diff; }
+      else { a1.x += dx * diff * 0.5; a1.y += dy * diff * 0.5; b.x -= dx * diff * 0.5; b.y -= dy * diff * 0.5; }
+    }
+    for (const p of corde) if (p.y > sol) p.y = sol;
+  }
+
+  // détection du claquement : pic de vitesse de la pointe pendant la frappe
+  const q = corde[N - 1];
+  ancienneVitesse = vitessePointe;
+  vitessePointe = Math.hypot(q.x - q.px, q.y - q.py) / dt;
+  const s = homme.swing;
+  if (s && !s.claque && s.t > 0.18 && vitessePointe < ancienneVitesse && ancienneVitesse > 900) {
+    s.claque = true;
+    sonCrack(); secousse = Math.max(secousse, 6);
+    particules(q.x, q.y, 18, "#ffb300", 500, 0.35);
+    texte(q.x, q.y - 10, "CRACK!");
+  }
+  return main;
+}
+
+function dessinHomme(main) {
+  const e = epaule(), hanche = { x: homme.x, y: sol - 38 };
+  ctx.strokeStyle = "#1a1a1a"; ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.arc(homme.x, sol - 92, 12, 0, 7); ctx.stroke();          // tête
+  ctx.beginPath(); ctx.moveTo(homme.x, sol - 80); ctx.lineTo(hanche.x, hanche.y); ctx.stroke(); // corps
+  const j = Math.sin(homme.pas) * 12;
+  ctx.beginPath(); ctx.moveTo(hanche.x, hanche.y); ctx.lineTo(hanche.x + j, sol); ctx.stroke();  // jambes
+  ctx.beginPath(); ctx.moveTo(hanche.x, hanche.y); ctx.lineTo(hanche.x - j, sol); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x - homme.face * 18, e.y + 30); ctx.stroke(); // bras libre
+  ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(main.x, main.y); ctx.stroke();               // bras du fouet
+  // fouet : de plus en plus fin vers la pointe
+  for (let i = 1; i < N; i++) {
+    ctx.lineWidth = 4 - (3.2 * i) / N; ctx.strokeStyle = "#5b3a1e";
+    ctx.beginPath(); ctx.moveTo(corde[i - 1].x, corde[i - 1].y); ctx.lineTo(corde[i].x, corde[i].y); ctx.stroke();
+  }
+}
+
+// ---------------------------------------------------------------- les animations au clic
+const modes = {
+  fouet: {
+    nom: "🪢 Fouet",
+    action(x, y) { if (!homme.swing) homme.swing = { t: 0, claque: false }; },
+  },
+
+  nuke: {
+    nom: "☢️ Bombe nucléaire",
+    action(x, y) {
+      const b = { x, y: -60, vy: 0, cible: Math.min(y, sol) };
+      sonSifflet(1.0);
+      effets.push({
+        maj(dt) {
+          b.vy += 700 * dt; b.y += b.vy * dt;
+          if (b.y >= b.cible) { exploser(b.x, b.cible); return false; }
+          return true;
+        },
+        dessin() {
+          ctx.save(); ctx.translate(b.x, b.y); ctx.fillStyle = "#2f3b2f";
+          ctx.beginPath(); ctx.ellipse(0, 0, 11, 26, 0, 0, 7); ctx.fill();
+          ctx.fillRect(-12, -34, 24, 6);                       // ailerons
+          ctx.fillStyle = "#e8c400"; ctx.beginPath(); ctx.arc(0, 4, 5, 0, 7); ctx.fill();
+          ctx.restore();
+        },
+      });
+    },
+  },
+
+  perso: {
+    nom: "✨ La tienne",
+    action(x, y) { monAnimation(x, y); },
+  },
+};
+
+function exploser(x, y) {
+  sonBoum(); flash = 1; secousse = 28;
+  particules(x, y, 120, "#ff7a00", 700, 1.2, 200, 5);
+  particules(x, y, 60, "#ffe066", 400, 0.8, 0, 4);
+  let t = 0;
+  effets.push({
+    maj(dt) { t += dt; return t < 6; },
+    dessin() {
+      const k = Math.min(1, t / 2.5), fade = t < 4 ? 1 : 1 - (t - 4) / 2;
+      // onde de choc
+      if (t < 1.5) {
+        ctx.globalAlpha = 1 - t / 1.5; ctx.strokeStyle = "#fff6d0"; ctx.lineWidth = 8;
+        ctx.beginPath(); ctx.ellipse(x, y, t * 700, t * 160, 0, 0, 7); ctx.stroke();
+      }
+      ctx.globalAlpha = fade;
+      // tige du champignon
+      const haut = y - 260 * k, larg = 26 + 10 * k;
+      const g = ctx.createLinearGradient(0, haut, 0, y);
+      g.addColorStop(0, "#c2410c"); g.addColorStop(1, "#78716c");
+      ctx.fillStyle = g; ctx.fillRect(x - larg / 2, haut, larg, y - haut);
+      // chapeau : grappe de boules qui grossit en montant
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2 + t * 0.4, R = 60 + 50 * k;
+        const bx = x + Math.cos(a) * R * 0.9, by = haut + Math.sin(a) * R * 0.45;
+        ctx.fillStyle = i % 2 ? "#ea580c" : "#f59e0b";
+        ctx.beginPath(); ctx.arc(bx, by, 40 * k + 8, 0, 7); ctx.fill();
+      }
+      ctx.fillStyle = "#fde68a"; ctx.beginPath(); ctx.arc(x, haut, 45 * k + 6, 0, 7); ctx.fill();
+      ctx.globalAlpha = 1;
+    },
+  });
+}
+
+// ---------------------------------------------------------------- TON animation
+// Outils à ta disposition :
+//   particules(x, y, nombre, couleur, vitesse, dureeDeVie, gravite?, taille?)
+//   texte(x, y, "MOT", couleur?)
+//   secousse = 15;   flash = 0.8;   (tremblement d'écran, éclair blanc)
+//   sonCrack(), sonBoum(), sonSifflet(duree)
+//   effets.push({ maj(dt) { ...; return encoreVivant; }, dessin() { ... } })   pour une forme sur mesure
+function monAnimation(x, y) {
+  // TODO : à toi de jouer (éclair, météorite, confettis, laser...)
+  texte(x, y, "À coder !", "#7c3aed");
+}
+
+// ---------------------------------------------------------------- interface
+let mode = "fouet";
+const hud = document.getElementById("hud");
+function hudMaj() {
+  hud.innerHTML = "";
+  Object.entries(modes).forEach(([cle, m], i) => {
+    const b = document.createElement("button");
+    b.textContent = `${i + 1}. ${m.nom}`; b.className = cle === mode ? "actif" : "";
+    b.onclick = (ev) => { ev.stopPropagation(); mode = cle; hudMaj(); };
+    hud.appendChild(b);
+  });
+}
+hudMaj();
+addEventListener("keydown", (e) => { const k = Object.keys(modes)[+e.key - 1]; if (k) { mode = k; hudMaj(); } });
+canvas.addEventListener("mousemove", (e) => { souris = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener("mousedown", (e) => { ac().resume(); modes[mode].action(e.clientX, e.clientY); });
+
+// ---------------------------------------------------------------- boucle
+let avant = performance.now();
+function boucle(t) {
+  const dt = Math.min(1 / 30, (t - avant) / 1000); avant = t;
+  const main = majHomme(dt);
+  for (let i = effets.length - 1; i >= 0; i--) if (!effets[i].maj(dt)) effets.splice(i, 1);
+
+  ctx.save();
+  if (secousse > 0.3) ctx.translate((Math.random() - 0.5) * secousse, (Math.random() - 0.5) * secousse);
+  secousse *= 0.9;
+  ctx.fillStyle = "#f4f1ea"; ctx.fillRect(-50, -50, W + 100, H + 100);
+  ctx.strokeStyle = "#1a1a1a"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-50, sol); ctx.lineTo(W + 50, sol); ctx.stroke();   // sol
+  dessinHomme(main);
+  for (const e of effets) e.dessin();
+  ctx.restore();
+
+  if (flash > 0.01) { ctx.fillStyle = `rgba(255,255,255,${flash})`; ctx.fillRect(0, 0, W, H); flash *= 0.93; }
+  requestAnimationFrame(boucle);
+}
+requestAnimationFrame(boucle);
+</script>
+</body>
+</html>
