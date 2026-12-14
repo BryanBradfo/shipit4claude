@@ -1,0 +1,17 @@
+{
+  "name": "shipit4claude",
+  "owner": {
+    "name": "Bryan Chen",
+    "url": "https://github.com/BryanBradfo"
+  },
+  "metadata": {
+    "description": "shipit4claude: whip-cracking stickmen that react to Claude Code. Purely visual."
+  },
+  "plugins": [
+    {
+      "name": "shipit4claude",
+      "source": "./",
+      "description": "Whip-cracking stickmen over your screen that react to what Claude Code is doing. Purely visual, no keys sent."
+    }
+  ]
+}
