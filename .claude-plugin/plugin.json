@@ -1,0 +1,11 @@
+{
+  "name": "shipit4claude",
+  "displayName": "shipit4claude",
+  "version": "0.1.0",
+  "description": "Whip-cracking stickmen over your screen that react to what Claude Code is doing. Purely visual, no keys sent.",
+  "author": { "name": "Bryan Chen", "url": "https://github.com/BryanBradfo" },
+  "homepage": "https://github.com/BryanBradfo/shipit4claude",
+  "repository": "https://github.com/BryanBradfo/shipit4claude",
+  "license": "MIT",
+  "keywords": ["fun", "overlay", "stickman", "whip", "motivation", "hooks"]
+}

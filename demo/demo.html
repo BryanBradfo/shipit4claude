@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Demo scene for the README GIF: the real overlay code, driven by a script (timeline.js),
+     over a fake terminal. Rendered frame by frame by record.js. -->
+<style>
+  html, body { margin: 0; width: 1440px; height: 900px; overflow: hidden; }
+  body { background: radial-gradient(circle at 30% 20%, #3b4252, #1f2430 70%); font-family: Inter, system-ui, sans-serif; }
+  #term {
+    position: absolute; left: 150px; top: 110px; width: 1140px; height: 640px;
+    background: #15171d; border-radius: 14px; box-shadow: 0 30px 80px rgba(0,0,0,.45);
+    border: 1px solid #2c303a; overflow: hidden;
+  }
+  #bar { height: 38px; background: #1d2028; display: flex; align-items: center; padding: 0 16px; gap: 8px; color: #8b92a3; font-size: 14px; }
+  #bar i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  #bar span { margin-left: 14px; }
+  #lines { padding: 22px 26px; font: 19px/1.65 "DejaVu Sans Mono", monospace; color: #d8dee9; white-space: pre; }
+  .dim { color: #6b7385; } .ok { color: #7ed491; } .bad { color: #f07178; } .accent { color: #e5a96b; }
+  canvas { position: absolute; left: 0; top: 0; }
+</style>
+</head>
+<body>
+<div id="term">
+  <div id="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>~/my-app · zsh</span></div>
+  <div id="lines"></div>
+</div>
+<canvas id="stage"></canvas>
+<canvas id="cursor" width="1440" height="900"></canvas>
+<script>
+  // Fake bridge: the timeline calls these instead of the main process.
+  const demoBridge = {};
+  window.shipit = {
+    hide() {},
+    onSpawn: f => (demoBridge.spawn = f), onAddGuy: f => (demoBridge.addGuy = f),
+    onPutAway: f => (demoBridge.putAway = f), onDisplays: f => (demoBridge.displays = f),
+    onSettings: f => (demoBridge.settings = f), onClaude: f => (demoBridge.claude = f),
+  };
+  // Frames are stepped by the recorder, never by the browser.
+  window.requestAnimationFrame = () => 0;
+</script>
+<script src="../src/overlay/fx.js"></script>
+<script src="../src/overlay/screens.js"></script>
+<script src="../src/overlay/rope.js"></script>
+<script src="../src/overlay/style.js"></script>
+<script src="../src/overlay/target.js"></script>
+<script src="../src/overlay/guy.js"></script>
+<script src="../src/overlay/claude.js"></script>
+<script src="../src/overlay/nuke.js"></script>
+<script src="../src/overlay/app.js"></script>
+<script src="timeline.js"></script>
+</body>
+</html>
