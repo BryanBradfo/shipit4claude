@@ -19,7 +19,8 @@ if (fs.existsSync(FILE)) {
     console.error(`${FILE} is not valid JSON, nothing changed: ${e.message}`);
     process.exit(1);
   }
-  fs.writeFileSync(`${FILE}.shipit4claude.bak`, raw);
+  fs.writeFileSync(`${FILE}.shipit4claude.bak`, raw, { mode: 0o600 });   // readable by you only, like the original should be
+  fs.chmodSync(`${FILE}.shipit4claude.bak`, 0o600);
 }
 
 const ours = h => typeof h.command === 'string' && h.command.includes('notify.sh') && h.command.includes('shipit4claude');

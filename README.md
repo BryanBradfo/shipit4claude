@@ -87,9 +87,9 @@ npx shipit4claude unhooks    # removes them, leaving your other settings and hoo
 ```
 
 The hooks run in the background (`async`), print nothing and always succeed: they can never slow
-down, block or change Claude. Each one only posts the event to `127.0.0.1:47123`; the app keeps
-three facts from it (event name, "interrupted", "waiting for you") and never looks at your prompts,
-commands or files. When the app is not running, the hook does nothing.
+down, block or change Claude. Each one sends only three facts to `127.0.0.1:47123`: the event name,
+the notification type and whether a failure was an interruption. Your prompts, commands, outputs
+and files never leave the hook. When the app is not running, the hook does nothing.
 
 ## Notes
 
